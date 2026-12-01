@@ -1,0 +1,25 @@
+# Changelog
+
+## Unreleased
+
+### Fixed
+
+- Keep the accounts panel usable when two Claude processes share a terminal.
+  The panel shows one row and explains why Move is unavailable.
+  [PR #3][pr-3]
+
+### Changed
+
+- Added regression coverage for Claude-only process environment reads,
+  including when no Claude process is running. [PR #4][pr-4]
+
+## 0.2.1 - 2026-11-16
+
+### Fixed
+
+- Limit process environment reads to Claude PIDs discovered by name.
+  [Issue #1][issue-1]
+
+[pr-3]: https://github.com/AnhVanGiang/orca-agent-accounts/pull/3
+[pr-4]: https://github.com/AnhVanGiang/orca-agent-accounts/pull/4
+[issue-1]: https://github.com/AnhVanGiang/orca-agent-accounts/issues/1
