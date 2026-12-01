@@ -118,10 +118,24 @@ async function moveTab(tab: TabInfo, value: string): Promise<void> {
 function TabsCard(props: { s: State }) {
   const { s } = props
   if (s.tabs.length === 0 || s.accounts.claude.length === 1) return null
+  const terminals = new Map<string, { tab: TabInfo; multipleClaudes: boolean }>()
+  for (const tab of s.tabs) {
+    const terminal = terminals.get(tab.terminalId)
+    if (terminal) terminal.multipleClaudes = true
+    else terminals.set(tab.terminalId, { tab, multipleClaudes: false })
+  }
   return (
     <Card title="Claude tabs here" description="Move stops the tab's Claude, even mid-turn, and resumes the conversation in a new tab.">
       <Stack gap="md">
-        {s.tabs.map((t) => {
+        {Array.from(terminals.values(), ({ tab: t, multipleClaudes }) => {
+          if (multipleClaudes) {
+            return (
+              <Stack key={t.terminalId} gap="xs">
+                <Text weight="medium" truncate>{t.title}</Text>
+                <Callout tone="warning">Move is unavailable while this tab runs more than one Claude process.</Callout>
+              </Stack>
+            )
+          }
           const now = t.accountId || NONE
           const value = read(movePick)[t.terminalId] ?? now
           return (

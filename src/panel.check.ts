@@ -55,6 +55,18 @@ export default defineCheck({
       }
     }
   },
+  'two Claude processes share a terminal': {
+    requests: {
+      'accounts.state': {
+        ...state,
+        tabs: [
+          ...state.tabs,
+          { terminalId: 'term_1', title: 'fix-x agent', accountId: 'p1' },
+          { terminalId: 'term_2', title: 'fix-x tests', accountId: 'p1' }
+        ]
+      }
+    }
+  },
   'name in two repos': {
     requests: {
       'accounts.state': {
