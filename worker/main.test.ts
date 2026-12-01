@@ -83,7 +83,7 @@ test('Claude discovery reads environments only for Claude PIDs', async () => {
   const originalPs = sys.ps
   const calls: string[][] = []
   const shell = ' 7320 zsh -zsh ORCA_TERMINAL_HANDLE=term_shell FAKE_TOKEN=synthetic-only'
-  const rows = [shell]
+  const rows = [shell, ' 7322 /usr/bin/claude-helper claude-helper FAKE_TOKEN=synthetic-only']
   const ps = fakePs(() => rows)
   sys.ps = async (args) => {
     calls.push(args)
