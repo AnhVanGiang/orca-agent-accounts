@@ -78,6 +78,38 @@ async function mount(assignments: object) {
   return { worker, fire }
 }
 
+test('Claude discovery reads environments only for Claude PIDs', async () => {
+  const { claudeTabs, sys } = await import('./main')
+  const originalPs = sys.ps
+  const calls: string[][] = []
+  const shell = ' 7320 zsh -zsh ORCA_TERMINAL_HANDLE=term_shell FAKE_TOKEN=synthetic-only'
+  const rows = [shell, ' 7322 /usr/bin/claude-helper claude-helper FAKE_TOKEN=synthetic-only']
+  const ps = fakePs(() => rows)
+  sys.ps = async (args) => {
+    calls.push(args)
+    return ps(args)
+  }
+  const sessions = join(home, '.claude/sessions')
+  mkdirSync(sessions, { recursive: true })
+  const sessionFile = join(sessions, '7321.json')
+  try {
+    assert.deepEqual(await claudeTabs(), [])
+    assert.deepEqual(calls, [['-Aww', '-o', 'pid=,comm=']])
+
+    writeFileSync(sessionFile, JSON.stringify({ kind: 'interactive', sessionId: 's-scope', cwd: wt }))
+    rows.push(' 7321 /usr/bin/claude claude ORCA_TERMINAL_HANDLE=term_scope')
+    calls.length = 0
+    assert.deepEqual((await claudeTabs()).map(({ pid, terminalId }) => [pid, terminalId]), [[7321, 'term_scope']])
+    assert.deepEqual(calls, [
+      ['-Aww', '-o', 'pid=,comm='],
+      ['-E', '-ww', '-o', 'pid=,args=', '-p', '7321']
+    ])
+  } finally {
+    sys.ps = originalPs
+    rmSync(sessionFile, { force: true })
+  }
+})
+
 test('routes claude by path, passes the rest, denies a missing account', async () => {
   const { worker, fire } = await mount({ claude: { '/wt/a': 'p1', '/wt/gone': 'nope' } })
   assert.match(await fire('claude', 'repo1::/wt/a'), /CLAUDE_CONFIG_DIR='[^']*claude-profiles\/p1\/home' claude/)
