@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { promisify } from 'node:util'
@@ -16,9 +17,16 @@ import {
 } from '../src/protocol'
 import { grantTrust } from './trust'
 
-/** Orca's app data folder. macOS only: the worker cannot see Orca's own path, so others are not guessed. */
-const SUPPORTED = process.platform === 'darwin'
-const ORCA_DATA = join(homedir(), 'Library/Application Support/orca')
+/**
+ * Orca's app data folder, Electron's userData for the app name `orca`. The worker cannot see Orca's
+ * own path, so it uses the platform default: macOS and Linux only, Windows is not guessed.
+ */
+const SUPPORTED = process.platform === 'darwin' || process.platform === 'linux'
+export const orcaDataDir = (platform: string = process.platform): string =>
+  platform === 'darwin'
+    ? join(homedir(), 'Library/Application Support/orca')
+    : join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'orca')
+const ORCA_DATA = orcaDataDir()
 
 function readJson(path: string): any {
   try {
@@ -90,17 +98,52 @@ const SPEC: Record<
 }
 const homeOf = (p: Provider, accountId: string) => join(SPEC[p].root, accountId, 'home')
 
+/** `ps` output. A nonzero exit (`-p` with a pid that has just exited) still yields what it printed. */
+const ps = async (args: string[]): Promise<string> =>
+  promisify(execFile)('ps', args, { maxBuffer: 16 << 20 }).then(
+    (r) => r.stdout,
+    (e: { stdout?: string }) => {
+      if (typeof e.stdout === 'string') return e.stdout
+      throw e
+    }
+  )
+const HANDLE = /\bORCA_TERMINAL_HANDLE=(term_[\w-]+)/
+
+/** A file under /proc, or '' when the process is gone or not ours. */
+const proc = (pid: string, file: string) => readFile(`/proc/${pid}/${file}`, 'utf8').catch(() => '')
+
 /** Process access, swapped out by the tests. */
 export const sys = {
-  /** `ps` output. A nonzero exit (`-p` with a pid that has just exited) still yields what it printed. */
-  ps: async (args: string[]): Promise<string> =>
-    promisify(execFile)('ps', args, { maxBuffer: 16 << 20 }).then(
-      (r) => r.stdout,
-      (e: { stdout?: string }) => {
-        if (typeof e.stdout === 'string') return e.stdout
-        throw e
+  /** Pids of every process named `claude`: names only, no arguments or environment. */
+  claudePids: async (): Promise<string[]> => {
+    if (process.platform === 'linux') {
+      const pids = readdirSync('/proc').filter((d) => /^\d+$/.test(d))
+      const names = await Promise.all(pids.map((pid) => proc(pid, 'comm')))
+      return pids.filter((_, i) => names[i].trim() === 'claude')
+    }
+    return (await ps(['-Aww', '-o', 'pid=,comm=']))
+      .split('\n')
+      .map((line) => /^\s*(\d+)\s+(?:\S*\/)?claude\s*$/.exec(line)?.[1])
+      .filter((pid): pid is string => !!pid)
+  },
+  /** ORCA_TERMINAL_HANDLE of each given pid that has one. Reads the environment of these pids only. */
+  terminalHandles: async (pids: string[]): Promise<Map<string, string>> => {
+    const handles = new Map<string, string>()
+    if (process.platform === 'linux') {
+      for (const pid of pids) {
+        const env = (await proc(pid, 'environ')).split('\0')
+        const h = env.map((v) => HANDLE.exec(v)?.[1]).find(Boolean)
+        if (h) handles.set(pid, h)
       }
-    ),
+      return handles
+    }
+    for (const line of (await ps(['-E', '-ww', '-o', 'pid=,args=', '-p', pids.join(',')])).split('\n')) {
+      const pid = /^\s*(\d+)\s/.exec(line)?.[1]
+      const h = HANDLE.exec(line)?.[1]
+      if (pid && h) handles.set(pid, h)
+    }
+    return handles
+  },
   alive: (pid: number): boolean => {
     try {
       process.kill(pid, 0)
@@ -125,16 +168,10 @@ export async function claudeTabs(): Promise<ClaudeTab[]> {
     // No Orca accounts yet.
   }
   // Names first, then the environment of `claude` processes only: never read every process's env.
-  const pids = (await sys.ps(['-Aww', '-o', 'pid=,comm=']))
-    .split('\n')
-    .map((line) => /^\s*(\d+)\s+(?:\S*\/)?claude\s*$/.exec(line)?.[1])
-    .filter((pid): pid is string => !!pid)
+  const pids = await sys.claudePids()
   if (pids.length === 0) return []
   const tabs: ClaudeTab[] = []
-  for (const line of (await sys.ps(['-E', '-ww', '-o', 'pid=,args=', '-p', pids.join(',')])).split('\n')) {
-    const pid = /^\s*(\d+)\s/.exec(line)?.[1]
-    const terminalId = /\bORCA_TERMINAL_HANDLE=(term_[\w-]+)/.exec(line)?.[1]
-    if (!pid || !terminalId) continue
+  for (const [pid, terminalId] of await sys.terminalHandles(pids)) {
     for (const h of homes) {
       const s = readJson(join(h.dir, 'sessions', `${pid}.json`))
       // Interactive only: a `claude -p` started from inside the tab inherits its handle.
@@ -425,7 +462,7 @@ const activate: Activate = async (orca) => {
     return next({ ...event, command, env })
   })
 
-  // Every Claude tab on this Mac, for agents: the panel only lists the focused workspace's.
+  // Every Claude tab on this machine, for agents: the panel only lists the focused workspace's.
   orca.panels.handle('accounts.tabs', async () => {
     const list = await workspaces()
     const labels = new Map(listAccounts('claude').map((a) => [a.id, a.label]))

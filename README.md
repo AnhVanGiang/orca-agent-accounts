@@ -7,7 +7,7 @@ run on: per repo, per workspace, or per tab. Work repos on your work login, side
 personal one, with no `.envrc` or other file in the worktree. Your agents can do the same through
 the `orca` CLI.
 
-**macOS only.** Claude tested live on Orca 1.4.255. **Codex support is experimental**: it has not
+**macOS and Linux.** Claude tested live on Orca 1.4.255 (macOS). Linux support is new. **Codex support is experimental**: it has not
 been tested end to end with a real second Codex account. This is a community plugin: the Orca
 plugin directory shows it as "Community · unreviewed", meaning it passed the directory's automatic
 checks but nobody at Orca has reviewed it.
@@ -130,7 +130,8 @@ Any process running as you can call these handlers, the same as the `orca` CLI i
 ## How it works
 
 - Accounts are Orca's own: Claude accounts under `claude-profiles/<id>/home`, Codex accounts under
-  `codex-accounts/<id>/home` in Orca's data folder.
+  `codex-accounts/<id>/home` in Orca's data folder (`~/Library/Application Support/orca` on macOS,
+  `~/.config/orca` on Linux, or `$XDG_CONFIG_HOME/orca`).
 - When Orca's launcher starts `claude`, `claude-agent-teams` or `codex` in a terminal, the plugin's
   `agent.launch.before` hook prefixes the command with `CLAUDE_CONFIG_DIR='<home>'` or
   `CODEX_HOME='<home>'`. A command-line assignment wins even over an account selected in Orca's
@@ -140,7 +141,7 @@ Any process running as you can call these handlers, the same as the `orca` CLI i
 - **New tab** and **Move** set a one-time choice for the next launch in that workspace, then ask
   Orca to start the agent; the hook uses that choice instead of the repo's, once.
 - **Move** finds the tab's Claude by the tab handle Orca puts in its environment (it lists process
-  names first, then reads the environment of `claude` processes only), and its
+  names first, then reads the environment of `claude` processes only: `ps` on macOS, `/proc` on Linux), and its
   conversation in `sessions/<pid>.json` in the account folder. The new tab runs
   `claude --resume <id> --fork-session`: Orca starts every Claude tab with its own `--session-id`,
   which Claude accepts together with `--resume` only as a fork. The fork keeps the whole history,
@@ -188,7 +189,7 @@ Also:
 
 | Problem | Fix |
 |---|---|
-| Panel says "macOS only for now" | Not supported on this system |
+| Panel says "macOS and Linux only for now" | Not supported on this system |
 | A launch is refused: "account … is signed out" | Sign in to that account in Orca's settings, or pick another |
 | A tab started on the wrong account | It was a chat, a restored tab, or started with `orca terminal create --command`; see [Limits](#limits). Use **Move** |
 | **Move** says "The old Claude would not stop" | Nothing else changed. Quit that Claude by hand, then use **New tab on** |

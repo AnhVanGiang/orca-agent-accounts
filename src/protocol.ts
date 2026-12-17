@@ -39,7 +39,7 @@ declare module 'orca' {
     'accounts.state': {
       input: Record<string, never>
       output: {
-        /** False off macOS: Orca's account folders are only located there. */
+        /** False off macOS and Linux: Orca's account folders are only located there. */
         supported: boolean
         accounts: Record<Provider, Account[]>
         workspaces: Workspace[]
@@ -71,7 +71,7 @@ declare module 'orca' {
       output: { terminalId: string }
     }
     'accounts.tabs': {
-      /** Every Claude conversation running in an Orca terminal on this Mac. */
+      /** Every Claude conversation running in an Orca terminal on this machine. */
       input: Record<string, never>
       output: {
         tabs: {

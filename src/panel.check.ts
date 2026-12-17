@@ -89,6 +89,6 @@ export default defineCheck({
       }
     }
   },
-  'not macOS': { requests: { 'accounts.state': { ...state, supported: false } } },
+  'unsupported system': { requests: { 'accounts.state': { ...state, supported: false } } },
   'no focused workspace': { requests: { 'accounts.state': { ...state, currentIds: [] } } }
 })
