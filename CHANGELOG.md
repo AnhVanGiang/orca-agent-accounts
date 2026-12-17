@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+
+- Linux support. Orca's data folder is `$XDG_CONFIG_HOME/orca` (default `~/.config/orca`), and
+  Claude tabs are found through `/proc/<pid>/comm` and `/proc/<pid>/environ`. Windows is still
+  not supported.
+
 ### Fixed
 
 - Keep the accounts panel usable when two Claude processes share a terminal.

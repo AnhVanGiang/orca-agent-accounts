@@ -1,11 +1,13 @@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 
 // Fake HOME with Orca account folders, set before the worker module reads homedir().
 const home = mkdtempSync(join(tmpdir(), 'aa-'))
-const data = join(home, 'Library/Application Support/orca')
+delete process.env.XDG_CONFIG_HOME
+const data = join(home, process.platform === 'darwin' ? 'Library/Application Support/orca' : '.config/orca')
 const claude = (id: string, email?: string) => {
   mkdirSync(join(data, 'claude-profiles', id, 'home'), { recursive: true })
   if (email) {
@@ -20,14 +22,22 @@ mkdirSync(join(data, 'codex-accounts/c1/home'), { recursive: true })
 writeFileSync(join(data, 'codex-accounts/c1/home/auth.json'), JSON.stringify({ tokens: { id_token: jwt({ email: 'cx@x' }) } }))
 process.env.HOME = home
 
-// Fake `ps` over rows of `pid comm args+env`: names for everyone, the environment only for `-p` pids.
-const fakePs = (rows: () => string[]) => async (args: string[]) => {
-  const cols = rows().map((r) => r.trim().split(/\s+/))
-  if (!args.includes('-E')) return cols.map(([pid, comm]) => ` ${pid} ${comm}`).join('\n')
-  assert.ok(args.includes('-p'), 'the environment is read for named pids only')
-  const pids = args[args.indexOf('-p') + 1].split(',')
-  assert.ok(cols.every(([pid, comm]) => !pids.includes(pid) || /(^|\/)claude$/.test(comm)), 'claude pids only')
-  return cols.filter(([pid]) => pids.includes(pid)).map(([pid, , ...rest]) => ` ${pid} ${rest.join(' ')}`).join('\n')
+// Fake process access over rows of `pid comm args+env`: names for everyone, handles for given pids only.
+const fakeProcs = (rows: () => string[]) => {
+  const cols = () => rows().map((r) => r.trim().split(/\s+/))
+  return {
+    claudePids: async () => cols().filter(([, comm]) => /(^|\/)claude$/.test(comm)).map(([pid]) => pid),
+    terminalHandles: async (pids: string[]) => {
+      const all = cols()
+      assert.ok(all.every(([pid, comm]) => !pids.includes(pid) || /(^|\/)claude$/.test(comm)), 'claude pids only')
+      const handles = new Map<string, string>()
+      for (const [pid, , ...rest] of all) {
+        const h = /\bORCA_TERMINAL_HANDLE=(term_[\w-]+)/.exec(rest.join(' '))?.[1]
+        if (pids.includes(pid) && h) handles.set(pid, h)
+      }
+      return handles
+    }
+  }
 }
 
 // Fake repo: main checkout /repo with a linked worktree /repo/.worktrees/w1.
@@ -80,33 +90,55 @@ async function mount(assignments: object) {
 
 test('Claude discovery reads environments only for Claude PIDs', async () => {
   const { claudeTabs, sys } = await import('./main')
-  const originalPs = sys.ps
+  const real = { ...sys }
   const calls: string[][] = []
   const shell = ' 7320 zsh -zsh ORCA_TERMINAL_HANDLE=term_shell FAKE_TOKEN=synthetic-only'
   const rows = [shell, ' 7322 /usr/bin/claude-helper claude-helper FAKE_TOKEN=synthetic-only']
-  const ps = fakePs(() => rows)
-  sys.ps = async (args) => {
-    calls.push(args)
-    return ps(args)
+  const fake = fakeProcs(() => rows)
+  sys.claudePids = fake.claudePids
+  sys.terminalHandles = async (pids) => {
+    calls.push(pids)
+    return fake.terminalHandles(pids)
   }
   const sessions = join(home, '.claude/sessions')
   mkdirSync(sessions, { recursive: true })
   const sessionFile = join(sessions, '7321.json')
   try {
     assert.deepEqual(await claudeTabs(), [])
-    assert.deepEqual(calls, [['-Aww', '-o', 'pid=,comm=']])
+    assert.deepEqual(calls, [])
 
     writeFileSync(sessionFile, JSON.stringify({ kind: 'interactive', sessionId: 's-scope', cwd: wt }))
     rows.push(' 7321 /usr/bin/claude claude ORCA_TERMINAL_HANDLE=term_scope')
-    calls.length = 0
     assert.deepEqual((await claudeTabs()).map(({ pid, terminalId }) => [pid, terminalId]), [[7321, 'term_scope']])
-    assert.deepEqual(calls, [
-      ['-Aww', '-o', 'pid=,comm='],
-      ['-E', '-ww', '-o', 'pid=,args=', '-p', '7321']
-    ])
+    assert.deepEqual(calls, [['7321']])
   } finally {
-    sys.ps = originalPs
+    Object.assign(sys, real)
     rmSync(sessionFile, { force: true })
+  }
+})
+
+test('Orca data folder per platform', async () => {
+  const { orcaDataDir } = await import('./main')
+  assert.equal(orcaDataDir('darwin'), join(home, 'Library/Application Support/orca'))
+  assert.equal(orcaDataDir('linux'), join(home, '.config/orca'))
+  process.env.XDG_CONFIG_HOME = '/xdg'
+  try {
+    assert.equal(orcaDataDir('linux'), '/xdg/orca')
+  } finally {
+    delete process.env.XDG_CONFIG_HOME
+  }
+})
+
+test('real process access finds a terminal handle in a process environment', async () => {
+  const { sys } = await import('./main')
+  const child = spawn('sleep', ['30'], { env: { ...process.env, ORCA_TERMINAL_HANDLE: 'term_real-1' } })
+  try {
+    await new Promise((r) => child.once('spawn', r))
+    const pid = String(child.pid)
+    assert.ok(!(await sys.claudePids()).includes(pid), 'sleep is not claude')
+    assert.equal((await sys.terminalHandles([pid])).get(pid), 'term_real-1')
+  } finally {
+    child.kill()
   }
 })
 
@@ -276,11 +308,11 @@ test('moveTab: stops the old Claude, then resumes its conversation on the picked
   writeFileSync(join(home, '.claude/sessions/4243.json'), JSON.stringify({ kind: 'interactive', sessionId: 'sess-2', cwd: repo }))
   let started = true // whether the new tab's Claude comes up
   let launched = false
-  main.sys.ps = fakePs(() => [
+  Object.assign(main.sys, fakeProcs(() => [
     ` 4242 claude claude --x ORCA_TERMINAL_HANDLE=term_t1 HOME=${home}`,
     ' 99 zsh -zsh ORCA_TERMINAL_HANDLE=term_t1',
     ...(launched && started ? [' 4243 claude ORCA_TERMINAL_HANDLE=term_t2'] : [])
-  ])
+  ]))
   main.sys.alive = () => alive
   main.sys.stop = () => void (obeys === 'signal' && (alive = false))
   let worker: Awaited<ReturnType<typeof mountWorker>>
@@ -359,12 +391,12 @@ test('agents: tabs everywhere, newTab by a path inside the workspace with a prom
   writeFileSync(join(home, '.claude/sessions/503.json'), JSON.stringify({ kind: 'print', sessionId: 's-c', cwd: wt }))
   const real = { ...main.sys }
   let launched = false
-  main.sys.ps = fakePs(() => [
+  Object.assign(main.sys, fakeProcs(() => [
     ' 501 claude claude ORCA_TERMINAL_HANDLE=term_a',
     ' 502 /usr/bin/claude x ORCA_TERMINAL_HANDLE=term_b',
     ' 503 claude -p ORCA_TERMINAL_HANDLE=term_a',
     ...(launched ? [' 501 claude claude ORCA_TERMINAL_HANDLE=term_new'] : [])
-  ])
+  ]))
   let worker: Awaited<ReturnType<typeof mountWorker>>
   let fired: Promise<string> = Promise.resolve('')
   const withWt = [...listed, entry('w1', wt)]
