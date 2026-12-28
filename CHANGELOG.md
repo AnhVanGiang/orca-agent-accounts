@@ -16,6 +16,8 @@
 
 ### Changed
 
+- Warn in assigned workspaces that Chat and Chat workers use Orca's account setting.
+  Document how to reuse a verified terminal for orchestration. [Issue #5][issue-5]
 - Added regression coverage for Claude-only process environment reads,
   including when no Claude process is running. [PR #4][pr-4]
 
@@ -29,3 +31,4 @@
 [pr-3]: https://github.com/AnhVanGiang/orca-agent-accounts/pull/3
 [pr-4]: https://github.com/AnhVanGiang/orca-agent-accounts/pull/4
 [issue-1]: https://github.com/AnhVanGiang/orca-agent-accounts/issues/1
+[issue-5]: https://github.com/AnhVanGiang/orca-agent-accounts/issues/5

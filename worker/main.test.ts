@@ -490,6 +490,8 @@ test('agents: tabs everywhere, newTab by a path inside the workspace with a prom
   const bar = host.callsOf('statusBar.update').at(-1) as { text: string; tooltip: string }
   assert.equal(bar.text, 'Claude: default · me')
   assert.match(bar.tooltip, /^Alpha: Default\n.*: me@x\n/)
+  assert.match(bar.tooltip, /New Claude terminals/)
+  assert.match(bar.tooltip, /New Codex terminals/)
   Object.assign(main.sys, real)
   await worker.deactivate()
 })
