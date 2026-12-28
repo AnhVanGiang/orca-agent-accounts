@@ -287,7 +287,7 @@ function FocusedCard(props: { ws: Workspace; s: State; ambiguous: boolean; count
     <Card title={ambiguous ? `${ws.name} in ${repoName(ws.repo)}` : ws.name}>
       {ws.remote ? (
         <Text muted size="sm">
-          This workspace is on another host. Accounts can only be picked for workspaces on this Mac.
+          This workspace is on another host. Accounts can only be picked for workspaces on this machine.
         </Text>
       ) : (
         <Stack gap="md">
@@ -333,8 +333,8 @@ export default function Panel() {
   if (!s) return <Text muted>Loading accounts…</Text>
   if (!s.supported) {
     return (
-      <Callout tone="warning" title="macOS only for now">
-        Agent accounts reads the account folders Orca keeps on macOS. It does nothing on this system.
+      <Callout tone="warning" title="macOS and Linux only for now">
+        Agent accounts reads the account folders Orca keeps on macOS and Linux. It does nothing on this system.
       </Callout>
     )
   }

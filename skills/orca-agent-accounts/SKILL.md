@@ -28,7 +28,7 @@ orca plugin list | grep agent-accounts
   plugins. Tell the person; they can uninstall it and load a clone instead (README, "Agent
   access"). Do not do that yourself.
 - Not listed: the plugin is not installed. Stop and tell the person.
-- macOS only. `supported: false` from `accounts.state` means nothing will work on this machine.
+- macOS and Linux only. `supported: false` from `accounts.state` means nothing will work on this machine.
 
 ## 1. Find ids
 
@@ -61,7 +61,7 @@ orca plugin dev request local.agent-accounts accounts.tabs | jq '.tabs'
 | Handler | Input | Result | Does |
 |---|---|---|---|
 | `accounts.state` | `{}` | `supported`, `accounts`, `workspaces`, `assignments`, `trust`, plus the focused workspace's `currentIds` and `tabs` | Read everything |
-| `accounts.tabs` | `{}` | `tabs` (all Claude tabs on this Mac) | Read |
+| `accounts.tabs` | `{}` | `tabs` (all Claude tabs on this machine) | Read |
 | `accounts.newTab` | `provider` (`claude`/`codex`), `path` or `workspaceId`, `accountId` (`null` = default), optional `prompt` | `terminalId` of the new tab | Opens one agent tab on that account; the repo's setting is untouched |
 | `accounts.moveTab` | `terminalId`, `accountId` | `terminalId` of the new tab | Stops that tab's Claude, resumes its conversation in a new tab on the account, closes the old tab. Claude only |
 | `accounts.assign` | `provider`, `repo` (main checkout path) or `path` (one workspace), `accountId` (`null` clears) | `ok` | Sets the account every future launch there uses |

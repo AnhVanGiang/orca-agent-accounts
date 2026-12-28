@@ -51,6 +51,8 @@ orca plugin dev request $K accounts.newTab --timeout-ms 60000 \
 # move it back to the default account; check the new process's CLAUDE_CONFIG_DIR and --resume:
 orca plugin dev request $K accounts.moveTab --timeout-ms 60000 --data '{"terminalId":"<term_>","accountId":null}'
 ps -Eww -o args= -p <pid> | grep -oE 'CLAUDE_CONFIG_DIR=[^ ]+|--resume [^ ]+'
+# on Linux:
+cat /proc/<pid>/environ /proc/<pid>/cmdline | tr '\0' ' ' | grep -oE 'CLAUDE_CONFIG_DIR=[^ ]+|--resume [^ ]+'
 orca plugin logs $K
 ```
 
