@@ -131,7 +131,7 @@ Any process running as you can call these handlers, the same as the `orca` CLI i
 
 - Accounts are Orca's own: Claude accounts under `claude-profiles/<id>/home`, Codex accounts under
   `codex-accounts/<id>/home` in Orca's data folder (`~/Library/Application Support/orca` on macOS,
-  `~/.config/orca` on Linux, or `$XDG_CONFIG_HOME/orca`).
+  `~/.config/orca` on Linux, or `$XDG_CONFIG_HOME/orca` when `XDG_CONFIG_HOME` is absolute).
 - When Orca's launcher starts `claude`, `claude-agent-teams` or `codex` in a terminal, the plugin's
   `agent.launch.before` hook prefixes the command with `CLAUDE_CONFIG_DIR='<home>'` or
   `CODEX_HOME='<home>'`. A command-line assignment wins even over an account selected in Orca's

@@ -4,9 +4,9 @@
 
 ### Added
 
-- Linux support. Orca's data folder is `$XDG_CONFIG_HOME/orca` (default `~/.config/orca`), and
-  Claude tabs are found through `/proc/<pid>/comm` and `/proc/<pid>/environ`. Windows is still
-  not supported.
+- Linux support. Orca uses `~/.config/orca` unless `XDG_CONFIG_HOME` is an absolute path.
+  Tab discovery checks `/proc/<pid>/comm` first and reads only Claude environments.
+  Move matches the full `ORCA_TERMINAL_HANDLE` entry. Windows remains unsupported.
 
 ### Fixed
 

@@ -22,23 +22,16 @@ mkdirSync(join(data, 'codex-accounts/c1/home'), { recursive: true })
 writeFileSync(join(data, 'codex-accounts/c1/home/auth.json'), JSON.stringify({ tokens: { id_token: jwt({ email: 'cx@x' }) } }))
 process.env.HOME = home
 
-// Fake process access over rows of `pid comm args+env`: names for everyone, handles for given pids only.
-const fakeProcs = (rows: () => string[]) => {
-  const cols = () => rows().map((r) => r.trim().split(/\s+/))
-  return {
-    claudePids: async () => cols().filter(([, comm]) => /(^|\/)claude$/.test(comm)).map(([pid]) => pid),
-    terminalHandles: async (pids: string[]) => {
-      const all = cols()
-      assert.ok(all.every(([pid, comm]) => !pids.includes(pid) || /(^|\/)claude$/.test(comm)), 'claude pids only')
-      const handles = new Map<string, string>()
-      for (const [pid, , ...rest] of all) {
-        const h = /\bORCA_TERMINAL_HANDLE=(term_[\w-]+)/.exec(rest.join(' '))?.[1]
-        if (pids.includes(pid) && h) handles.set(pid, h)
-      }
-      return handles
-    }
+// Synthetic macOS process table for Move and prompt tests.
+const fakeProcs = (rows: () => string[]) => ({
+  platform: 'darwin' as const,
+  ps: async (args: string[]) => {
+    const cols = rows().map((r) => r.trim().split(/\s+/))
+    if (!args.includes('-E')) return cols.map(([pid, comm]) => pid + ' ' + comm).join('\n')
+    const pids = args[args.indexOf('-p') + 1].split(',')
+    return cols.filter(([pid]) => pids.includes(pid)).map(([pid, , ...rest]) => [pid, ...rest].join(' ')).join('\n')
   }
-}
+})
 
 // Fake repo: main checkout /repo with a linked worktree /repo/.worktrees/w1.
 const repo = realpathSync(home) + '/repo'
@@ -88,29 +81,66 @@ async function mount(assignments: object) {
   return { worker, fire }
 }
 
-test('Claude discovery reads environments only for Claude PIDs', async () => {
+test('macOS reads names first and requests environments only for Claude PIDs', async () => {
   const { claudeTabs, sys } = await import('./main')
   const real = { ...sys }
   const calls: string[][] = []
-  const shell = ' 7320 zsh -zsh ORCA_TERMINAL_HANDLE=term_shell FAKE_TOKEN=synthetic-only'
-  const rows = [shell, ' 7322 /usr/bin/claude-helper claude-helper FAKE_TOKEN=synthetic-only']
-  const fake = fakeProcs(() => rows)
-  sys.claudePids = fake.claudePids
-  sys.terminalHandles = async (pids) => {
-    calls.push(pids)
-    return fake.terminalHandles(pids)
+  const names = ['-Aww', '-o', 'pid=,comm=']
+  const rows = [' 7320 zsh', ' 7322 /usr/bin/claude-helper']
+  sys.platform = 'darwin'
+  sys.ps = async (args) => {
+    calls.push(args)
+    return args.includes('-E') ? ' 7321 claude ORCA_TERMINAL_HANDLE=term_scope' : rows.join('\n')
   }
   const sessions = join(home, '.claude/sessions')
   mkdirSync(sessions, { recursive: true })
   const sessionFile = join(sessions, '7321.json')
   try {
     assert.deepEqual(await claudeTabs(), [])
-    assert.deepEqual(calls, [])
-
+    assert.deepEqual(calls, [names])
+    calls.length = 0
     writeFileSync(sessionFile, JSON.stringify({ kind: 'interactive', sessionId: 's-scope', cwd: wt }))
-    rows.push(' 7321 /usr/bin/claude claude ORCA_TERMINAL_HANDLE=term_scope')
+    rows.push(' 7321 /usr/bin/claude')
     assert.deepEqual((await claudeTabs()).map(({ pid, terminalId }) => [pid, terminalId]), [[7321, 'term_scope']])
-    assert.deepEqual(calls, [['7321']])
+    assert.deepEqual(calls, [names, ['-E', '-ww', '-o', 'pid=,args=', '-p', '7321']])
+  } finally {
+    Object.assign(sys, real)
+    rmSync(sessionFile, { force: true })
+  }
+})
+
+test('Linux reads only Claude environments and matches whole terminal handle entries', async () => {
+  const { claudeTabs, sys } = await import('./main')
+  const real = { ...sys }
+  const calls: string[] = []
+  const entries = ['self', '7320', '7322']
+  const files: Record<string, string> = {
+    '/proc/7320/comm': 'zsh\n',
+    '/proc/7322/comm': 'claude-helper\n',
+    '/proc/7321/comm': 'claude\n',
+    '/proc/7321/environ': 'NOTE=ORCA_TERMINAL_HANDLE=term_other\0ORCA_TERMINAL_HANDLE=term_real-1\0'
+  }
+  sys.platform = 'linux'
+  sys.procEntries = () => entries
+  sys.readProc = async (path) => {
+    calls.push(path)
+    return files[path] ?? ''
+  }
+  const sessions = join(home, '.claude/sessions')
+  mkdirSync(sessions, { recursive: true })
+  const sessionFile = join(sessions, '7321.json')
+  try {
+    assert.deepEqual(await claudeTabs(), [])
+    const names = ['/proc/7320/comm', '/proc/7322/comm']
+    assert.deepEqual(calls, names)
+    calls.length = 0
+    writeFileSync(sessionFile, JSON.stringify({ kind: 'interactive', sessionId: 's-scope', cwd: wt }))
+    entries.push('7321')
+    assert.deepEqual((await claudeTabs()).map(({ pid, terminalId }) => [pid, terminalId]), [[7321, 'term_real-1']])
+    assert.deepEqual(calls, [...names, '/proc/7321/comm', '/proc/7321/environ'])
+
+    files['/proc/7321/environ'] = 'NOTE=ORCA_TERMINAL_HANDLE=term_other\0ORCA_TERMINAL_HANDLE=term_bad!\0'
+    assert.deepEqual(await claudeTabs(), [])
   } finally {
     Object.assign(sys, real)
     rmSync(sessionFile, { force: true })
@@ -124,6 +154,9 @@ test('Orca data folder per platform', async () => {
   process.env.XDG_CONFIG_HOME = '/xdg'
   try {
     assert.equal(orcaDataDir('linux'), '/xdg/orca')
+    assert.equal(orcaDataDir('win32'), null)
+    process.env.XDG_CONFIG_HOME = 'cfg'
+    assert.equal(orcaDataDir('linux'), join(home, '.config/orca'))
   } finally {
     delete process.env.XDG_CONFIG_HOME
   }
@@ -131,11 +164,14 @@ test('Orca data folder per platform', async () => {
 
 test('real process access finds a terminal handle in a process environment', async () => {
   const { sys } = await import('./main')
-  const child = spawn('sleep', ['30'], { env: { ...process.env, ORCA_TERMINAL_HANDLE: 'term_real-1' } })
+  // macOS ps can hide the environment of system binaries such as /bin/sleep.
+  const child = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], {
+    env: { ORCA_TERMINAL_HANDLE: 'term_real-1' }
+  })
   try {
     await new Promise((r) => child.once('spawn', r))
     const pid = String(child.pid)
-    assert.ok(!(await sys.claudePids()).includes(pid), 'sleep is not claude')
+    assert.ok(!(await sys.claudePids()).includes(pid), 'Node is not claude')
     assert.equal((await sys.terminalHandles([pid])).get(pid), 'term_real-1')
   } finally {
     child.kill()

@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { homedir } from 'node:os'
 import { promisify } from 'node:util'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Activate } from 'orca/worker'
 import {
   PROVIDER_NAME,
@@ -21,11 +21,12 @@ import { grantTrust } from './trust'
  * Orca's app data folder, Electron's userData for the app name `orca`. The worker cannot see Orca's
  * own path, so it uses the platform default: macOS and Linux only, Windows is not guessed.
  */
-const SUPPORTED = process.platform === 'darwin' || process.platform === 'linux'
-export const orcaDataDir = (platform: string = process.platform): string =>
-  platform === 'darwin'
-    ? join(homedir(), 'Library/Application Support/orca')
-    : join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'orca')
+export function orcaDataDir(platform: string = process.platform): string | null {
+  if (platform === 'darwin') return join(homedir(), 'Library/Application Support/orca')
+  if (platform !== 'linux') return null
+  const xdg = process.env.XDG_CONFIG_HOME
+  return join(xdg && isAbsolute(xdg) ? xdg : join(homedir(), '.config'), 'orca')
+}
 const ORCA_DATA = orcaDataDir()
 
 function readJson(path: string): any {
@@ -38,6 +39,7 @@ function readJson(path: string): any {
 
 /** Home of the account picked in Orca's own Claude switcher; '' for System default. */
 function selectedClaudeHome(): string {
+  if (!ORCA_DATA) return ''
   try {
     return readFileSync(join(ORCA_DATA, 'claude-profiles', 'selected-host'), 'utf8').trim()
   } catch {
@@ -68,7 +70,7 @@ const SPEC: Record<
   {
     agents: string[]
     env: string
-    root: string
+    root: string | null
     emailOf: (home: string) => string | null
     /** Label for "no assignment": what Orca itself would launch with. */
     defaultLabel: () => string
@@ -77,7 +79,7 @@ const SPEC: Record<
   claude: {
     agents: ['claude', 'claude-agent-teams'],
     env: 'CLAUDE_CONFIG_DIR',
-    root: join(ORCA_DATA, 'claude-profiles'),
+    root: ORCA_DATA && join(ORCA_DATA, 'claude-profiles'),
     emailOf: claudeEmail,
     defaultLabel: () => {
       const selected = selectedClaudeHome()
@@ -90,13 +92,13 @@ const SPEC: Record<
   codex: {
     agents: ['codex'],
     env: 'CODEX_HOME',
-    root: join(ORCA_DATA, 'codex-accounts'),
+    root: ORCA_DATA && join(ORCA_DATA, 'codex-accounts'),
     emailOf: (home) => codexEmail(join(home, 'auth.json')),
     // Orca keeps its Codex selection in its settings, which a plugin cannot read.
     defaultLabel: () => "Orca's Codex setting"
   }
 }
-const homeOf = (p: Provider, accountId: string) => join(SPEC[p].root, accountId, 'home')
+const homeOf = (root: string, accountId: string) => join(root, accountId, 'home')
 
 /** `ps` output. A nonzero exit (`-p` with a pid that has just exited) still yields what it printed. */
 const ps = async (args: string[]): Promise<string> =>
@@ -107,21 +109,22 @@ const ps = async (args: string[]): Promise<string> =>
       throw e
     }
   )
-const HANDLE = /\bORCA_TERMINAL_HANDLE=(term_[\w-]+)/
-
-/** A file under /proc, or '' when the process is gone or not ours. */
-const proc = (pid: string, file: string) => readFile(`/proc/${pid}/${file}`, 'utf8').catch(() => '')
 
 /** Process access, swapped out by the tests. */
 export const sys = {
+  platform: process.platform,
+  ps,
+  procEntries: () => readdirSync('/proc'),
+  // A process may have exited or belong to another user.
+  readProc: (path: string) => readFile(path, 'utf8').catch(() => ''),
   /** Pids of every process named `claude`: names only, no arguments or environment. */
   claudePids: async (): Promise<string[]> => {
-    if (process.platform === 'linux') {
-      const pids = readdirSync('/proc').filter((d) => /^\d+$/.test(d))
-      const names = await Promise.all(pids.map((pid) => proc(pid, 'comm')))
+    if (sys.platform === 'linux') {
+      const pids = sys.procEntries().filter((d) => /^\d+$/.test(d))
+      const names = await Promise.all(pids.map((pid) => sys.readProc(`/proc/${pid}/comm`)))
       return pids.filter((_, i) => names[i].trim() === 'claude')
     }
-    return (await ps(['-Aww', '-o', 'pid=,comm=']))
+    return (await sys.ps(['-Aww', '-o', 'pid=,comm=']))
       .split('\n')
       .map((line) => /^\s*(\d+)\s+(?:\S*\/)?claude\s*$/.exec(line)?.[1])
       .filter((pid): pid is string => !!pid)
@@ -129,17 +132,18 @@ export const sys = {
   /** ORCA_TERMINAL_HANDLE of each given pid that has one. Reads the environment of these pids only. */
   terminalHandles: async (pids: string[]): Promise<Map<string, string>> => {
     const handles = new Map<string, string>()
-    if (process.platform === 'linux') {
+    if (sys.platform === 'linux') {
       for (const pid of pids) {
-        const env = (await proc(pid, 'environ')).split('\0')
-        const h = env.map((v) => HANDLE.exec(v)?.[1]).find(Boolean)
+        const env = await sys.readProc(`/proc/${pid}/environ`)
+        // Match a whole NUL-delimited entry, never a handle embedded in another variable's value.
+        const h = /(?:^|\0)ORCA_TERMINAL_HANDLE=(term_[\w-]+)(?:\0|$)/.exec(env)?.[1]
         if (h) handles.set(pid, h)
       }
       return handles
     }
-    for (const line of (await ps(['-E', '-ww', '-o', 'pid=,args=', '-p', pids.join(',')])).split('\n')) {
+    for (const line of (await sys.ps(['-E', '-ww', '-o', 'pid=,args=', '-p', pids.join(',')])).split('\n')) {
       const pid = /^\s*(\d+)\s/.exec(line)?.[1]
-      const h = HANDLE.exec(line)?.[1]
+      const h = /\bORCA_TERMINAL_HANDLE=(term_[\w-]+)/.exec(line)?.[1]
       if (pid && h) handles.set(pid, h)
     }
     return handles
@@ -161,9 +165,11 @@ export const sys = {
  * account folder it runs from, which also names the account ('' = ~/.claude).
  */
 export async function claudeTabs(): Promise<ClaudeTab[]> {
+  const root = SPEC.claude.root
+  if (!root) return []
   const homes = [{ id: '', dir: join(homedir(), '.claude') }]
   try {
-    for (const id of readdirSync(SPEC.claude.root)) homes.push({ id, dir: homeOf('claude', id) })
+    for (const id of readdirSync(root)) homes.push({ id, dir: homeOf(root, id) })
   } catch {
     // No Orca accounts yet.
   }
@@ -192,17 +198,19 @@ async function exited(pid: number, ms: number): Promise<boolean> {
 const providerOfAgent = (agent: string) => PROVIDERS.find((p) => SPEC[p].agents.includes(agent))
 
 export function listAccounts(p: Provider): Account[] {
+  const root = SPEC[p].root
+  if (!root) return []
   const accounts: Account[] = [{ id: '', label: SPEC[p].defaultLabel(), signedIn: true }]
   let ids: string[] = []
   try {
-    ids = readdirSync(SPEC[p].root, { withFileTypes: true })
-      .filter((d) => d.isDirectory() && existsSync(homeOf(p, d.name)))
+    ids = readdirSync(root, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && existsSync(homeOf(root, d.name)))
       .map((d) => d.name)
   } catch {
     return accounts
   }
   for (const id of ids) {
-    const mail = SPEC[p].emailOf(homeOf(p, id))
+    const mail = SPEC[p].emailOf(homeOf(root, id))
     accounts.push({ id, label: mail ?? `${id.slice(0, 8)} (signed out)`, signedIn: mail !== null })
   }
   return accounts
@@ -421,7 +429,9 @@ const activate: Activate = async (orca) => {
     const p = providerOfAgent(event.agent)
     const path = pathOf(event.workspaceId, folders)
     orca.log(`launch agent=${event.agent} workspaceId=${event.workspaceId}`)
-    if (!SUPPORTED || !p || !path || remotePaths.has(path)) return
+    if (!p || !path || remotePaths.has(path)) return
+    const root = SPEC[p].root
+    if (!root) return
     // A tab opened from the panel's "New tab" picker wins over the assignment, once.
     const pick = oneShot.get(`${p}\0${path}`)
     if (pick) {
@@ -436,7 +446,7 @@ const activate: Activate = async (orca) => {
       ? ` --resume ${shq(pick.resume)}${/(^|\s)--session-id[\s=]/.test(event.command) ? ' --fork-session' : ''}`
       : ''
     if (!accountId) return resume ? next({ ...event, command: event.command + resume }) : undefined
-    const home = homeOf(p, accountId)
+    const home = homeOf(root, accountId)
     const name = `${PROVIDER_NAME[p]} account ${accountId.slice(0, 8)}`
     if (!existsSync(home)) {
       return { deny: `${name} no longer exists. Pick another in the Agent accounts panel.` }
@@ -497,7 +507,7 @@ const activate: Activate = async (orca) => {
       }))
     return {
       tabs,
-      supported: SUPPORTED,
+      supported: ORCA_DATA !== null,
       accounts: { claude: listAccounts('claude'), codex: listAccounts('codex') },
       workspaces: list,
       assignments,
@@ -510,6 +520,7 @@ const activate: Activate = async (orca) => {
   // elsewhere (an automation) in the same workspace within the same second could take it. Key it by
   // terminalId if Orca ever passes that to agent.launch.
   const checkAccount = (provider: Provider, accountId: string | null) => {
+    if (!ORCA_DATA) throw new Error('Agent Accounts supports macOS and Linux only')
     if (!PROVIDERS.includes(provider)) throw new Error(`unknown provider ${provider}`)
     if (accountId && !listAccounts(provider).some((a) => a.id && a.id === accountId && a.signedIn)) {
       throw new Error(`no signed-in ${PROVIDER_NAME[provider]} account ${accountId} in Orca`)
