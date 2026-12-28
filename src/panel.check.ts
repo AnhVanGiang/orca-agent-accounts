@@ -42,7 +42,16 @@ const withCodex = {
 
 export default defineCheck({
   loaded: { requests: { 'accounts.state': state } },
+  'repo assignment without terminals': {
+    requests: { 'accounts.state': { ...state, currentIds: ['w4'], tabs: [] } }
+  },
+  'unassigned workspace': {
+    requests: { 'accounts.state': { ...state, currentIds: ['w1'], tabs: [] } }
+  },
   'codex account added': { requests: { 'accounts.state': withCodex } },
+  'codex assignment only': {
+    requests: { 'accounts.state': { ...withCodex, currentIds: ['w1'], tabs: [] } }
+  },
   'tabs on two accounts': {
     requests: {
       'accounts.state': {

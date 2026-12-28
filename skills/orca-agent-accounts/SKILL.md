@@ -143,6 +143,13 @@ only and wins over the repo. Running tabs keep their account; use `moveTab` for 
 
 - Chats, resumed and restored tabs, and `orca terminal create --command "claude …"` do not go
   through the plugin; use `newTab` instead of `terminal create`.
+- A fresh local terminal worker uses the launch hook. A Chat worker uses Orca's account setting.
+  `orca orchestration worker-start --agent claude` normally follows Chat | CLI, but workers from
+  a bot's home Chat and their descendants prefer Chat when supported. To ensure a specific
+  account, open a terminal with `accounts.newTab`, verify the returned `terminalId` and
+  `accountId` in `accounts.tabs`, then reuse it with `worker-start --terminal <handle>`.
+  If the account cannot be verified, stop before dispatching. The panel warning indicates an
+  assignment, not a detected Chat mismatch.
 - Codex tabs cannot be moved. Codex on a non-default account is experimental: Orca skips its
   per-launch setup for it, so the first launch in a new folder may show Codex's trust prompt.
   A `prompt` for a Codex tab is typed after a fixed 4 s wait and is untested: read the tab to

@@ -48,9 +48,16 @@ UI, without files in the worktree.
 
 ## Not covered (no hook in Orca)
 
-Chat sessions, resumes and restores (`spawn-agent-launch-plugin-hook.ts` skips them),
+Chat sessions (separate launch path), resumes and restores (`spawn-agent-launch-plugin-hook.ts` skips them),
 `orca terminal create --command` and typed commands (no `launchAgent`), Agent Teams teammate panes
 while Orca's switcher has an account selected.
+
+Orca 1.4.325's plugin API includes fresh terminal orchestration launches in `agent.launch.before`.
+The worker's terminal path sets `startupAgent` and `launchSource: 'orchestration'`. The structured
+path creates a Chat session separately. Neither `workspace.changed` nor `agent.listSessions`
+reports a Chat's account. Warn once for local assignments without inferring a mismatch, changing
+the global switcher or reading Chat data. [Orca #43379](https://github.com/stablyai/orca/issues/43379)
+tracks the launch hook and account selection needed for Chat.
 
 ## Verified
 

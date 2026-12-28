@@ -379,7 +379,7 @@ const activate: Activate = async (orca) => {
       else {
         const label = listAccounts(p).find((a) => a.id === ids[0])?.label ?? 'missing account'
         if (ids[0]) parts.push(`${PROVIDER_NAME[p]}: ${label}`)
-        next.push(`New ${PROVIDER_NAME[p]} tabs start on ${ids[0] ? label : 'the default account'}.`)
+        next.push(`New ${PROVIDER_NAME[p]} terminals start on ${ids[0] ? label : 'the default account'}.`)
       }
     }
     // Orca does not say which tab is focused, so show every running Claude tab of this workspace.

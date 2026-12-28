@@ -2,7 +2,7 @@
 
 ![Agent Accounts panel](images/cover.png)
 
-Pick which Claude Code and Codex account your agents in [Orca](https://github.com/stablyai/orca)
+Pick which Claude Code and Codex account your terminal agents in [Orca](https://github.com/stablyai/orca)
 run on: per repo, per workspace, or per tab. Work repos on your work login, side projects on your
 personal one, with no `.envrc` or other file in the worktree. Your agents can do the same through
 the `orca` CLI.
@@ -82,11 +82,38 @@ shows the `claude --resume <id>` command that continues the conversation by hand
 
 ### See which account your tabs use
 
-The status bar item shows the account of every Claude tab in the focused workspace, for example
+The status bar item shows the account of every Claude terminal tab in the focused workspace, for example
 `Claude: me ×2 · default`. Hover it for each tab by name, and for the account new tabs start on.
 Orca does not tell plugins which tab is focused, so it lists all of them. With no Claude tabs
 running it shows the workspace's choice for new tabs (`Claude: me@example.com`, or
 `Accounts: default`). It updates when tabs open or close, and at least every 20 seconds.
+
+### Chat and orchestration workers
+
+**Chat uses Orca's own account setting.** The panel warns when the focused workspace has a
+local assignment. Orca doesn't tell plugins which account a Chat uses, so the warning appears
+even when no Chat is open. **Move** works only on Claude terminals.
+
+On Orca 1.4.325, a fresh local terminal worker goes through `agent.launch.before` and gets the
+workspace or repo assignment. A Chat worker skips that hook. `orca orchestration worker-start
+--agent claude` normally follows the Chat | CLI preference. Workers started from a bot's home
+Chat and their descendants prefer Chat when supported, even if CLI is selected.
+
+To use a specific account without changing the global switcher, run this in the assigned workspace.
+
+```sh
+orca agent launch --agent claude --surface terminal --json
+```
+
+Verify the account with `/status` in that terminal. If it matches, replace `term_example` with
+the returned terminal handle and supply your task.
+
+```sh
+orca orchestration worker-start --terminal term_example --spec "Your task"
+```
+
+Reusing a terminal keeps its existing account. See [Orca #43379](https://github.com/stablyai/orca/issues/43379)
+for the requested Chat launch hook.
 
 ### Folder trust
 
@@ -164,7 +191,7 @@ Orca gives plugins no hook for these, so they use Orca's own account setting:
 Also:
 
 - Orca's **+** button follows the repo or workspace choice; per-tab picks are in the panel.
-- The status bar cannot follow the focused tab; it lists all Claude tabs of the workspace.
+- The status bar lists Claude terminals in the workspace. It cannot follow the focused tab.
 - Codex tabs cannot be moved; open a new Codex tab instead.
 - Moving cuts off a turn in progress and stops anything that Claude was running (background
   shells, subagents).
@@ -191,7 +218,7 @@ Also:
 |---|---|
 | Panel says "macOS and Linux only for now" | Not supported on this system |
 | A launch is refused: "account … is signed out" | Sign in to that account in Orca's settings, or pick another |
-| A tab started on the wrong account | It was a chat, a restored tab, or started with `orca terminal create --command`; see [Limits](#limits). Use **Move** |
+| A tab started on the wrong account | For Chat, open a [new terminal](#chat-and-orchestration-workers). For a listed Claude terminal, use **Move** |
 | **Move** says "The old Claude would not stop" | Nothing else changed. Quit that Claude by hand, then use **New tab on** |
 | **Move** failed after stopping the old Claude | Run the `claude --resume <id>` command from the error in a tab on the account you want |
 | Nothing happens at all | `orca plugin list` should show `agent-accounts … running`; `orca plugin logs <key>` shows what it did |

@@ -343,6 +343,9 @@ export default function Panel() {
   for (const w of s.workspaces) byRepo.set(w.repo, [...(byRepo.get(w.repo) ?? []), w])
   const count = (repo: string) => byRepo.get(repo)?.length ?? 1
   const focused = s.workspaces.filter((w) => s.currentIds.includes(w.id))
+  const hasAssignment = focused.some(
+    (w) => !w.remote && PROVIDERS.some((p) => s.assignments[p][w.path] || s.assignments[p][REPO + w.repo])
+  )
 
   const rows = PROVIDERS.flatMap((p) => [
     ...[...byRepo.keys()]
@@ -387,6 +390,11 @@ export default function Panel() {
       {focused.length > 1 ? (
         <Callout tone="warning">
           {`${focused.length} workspaces are named ${focused[0].name}, and Orca does not say which one is focused. Pick in the right repo below.`}
+        </Callout>
+      ) : null}
+      {hasAssignment ? (
+        <Callout tone="warning" title="Assignments apply to terminals only">
+          Chat sessions and Chat workers use Orca's account setting, which may differ from the account shown here.
         </Callout>
       ) : null}
       {focused.map((ws) => (
