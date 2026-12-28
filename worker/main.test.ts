@@ -113,10 +113,12 @@ test('Linux reads only Claude environments and matches whole terminal handle ent
   const { claudeTabs, sys } = await import('./main')
   const real = { ...sys }
   const calls: string[] = []
-  const entries = ['self', '7320', '7322']
+  const entries = ['self', '7320', '7322', '7323', '7324']
   const files: Record<string, string> = {
     '/proc/7320/comm': 'zsh\n',
     '/proc/7322/comm': 'claude-helper\n',
+    '/proc/7323/comm': 'claude \n',
+    '/proc/7324/comm': ' claude\n',
     '/proc/7321/comm': 'claude\n',
     '/proc/7321/environ': 'NOTE=ORCA_TERMINAL_HANDLE=term_other\0ORCA_TERMINAL_HANDLE=term_real-1\0'
   }
@@ -131,7 +133,7 @@ test('Linux reads only Claude environments and matches whole terminal handle ent
   const sessionFile = join(sessions, '7321.json')
   try {
     assert.deepEqual(await claudeTabs(), [])
-    const names = ['/proc/7320/comm', '/proc/7322/comm']
+    const names = ['/proc/7320/comm', '/proc/7322/comm', '/proc/7323/comm', '/proc/7324/comm']
     assert.deepEqual(calls, names)
     calls.length = 0
     writeFileSync(sessionFile, JSON.stringify({ kind: 'interactive', sessionId: 's-scope', cwd: wt }))
@@ -144,6 +146,26 @@ test('Linux reads only Claude environments and matches whole terminal handle ent
   } finally {
     Object.assign(sys, real)
     rmSync(sessionFile, { force: true })
+  }
+})
+
+test('Linux discovers Claude near the end of a large process table with limited open files', async () => {
+  const { sys } = await import('./main')
+  const real = { ...sys }
+  sys.platform = 'linux'
+  sys.procEntries = () => Array.from({ length: 2048 }, (_, i) => String(i + 1))
+  let active = 0
+  sys.readProc = async (path) => {
+    const available = ++active <= 64
+    await Promise.resolve()
+    active--
+    if (!available) return '' // an open file limit would hide this process
+    return path === '/proc/2048/comm' ? 'claude\n' : 'sh\n'
+  }
+  try {
+    assert.deepEqual(await sys.claudePids(), ['2048'])
+  } finally {
+    Object.assign(sys, real)
   }
 })
 

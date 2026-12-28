@@ -121,8 +121,16 @@ export const sys = {
   claudePids: async (): Promise<string[]> => {
     if (sys.platform === 'linux') {
       const pids = sys.procEntries().filter((d) => /^\d+$/.test(d))
-      const names = await Promise.all(pids.map((pid) => sys.readProc(`/proc/${pid}/comm`)))
-      return pids.filter((_, i) => names[i].trim() === 'claude')
+      // Opening every comm file at once can exhaust the worker's file descriptors and hide tabs.
+      const matches: string[] = []
+      const batchSize = 32
+      for (let i = 0; i < pids.length; i += batchSize) {
+        const batch = pids.slice(i, i + batchSize)
+        const names = await Promise.all(batch.map((pid) => sys.readProc(`/proc/${pid}/comm`)))
+        // procfs appends one newline. Any other whitespace belongs to the process name.
+        matches.push(...batch.filter((_, j) => names[j] === 'claude\n'))
+      }
+      return matches
     }
     return (await sys.ps(['-Aww', '-o', 'pid=,comm=']))
       .split('\n')

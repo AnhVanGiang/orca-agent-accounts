@@ -5,7 +5,7 @@
 ### Added
 
 - Linux support. Orca uses `~/.config/orca` unless `XDG_CONFIG_HOME` is an absolute path.
-  Tab discovery checks `/proc/<pid>/comm` first and reads only Claude environments.
+  Tab discovery checks process names in batches and reads environments only for exact `claude` matches.
   Move matches the full `ORCA_TERMINAL_HANDLE` entry. Windows remains unsupported.
 
 ### Fixed
