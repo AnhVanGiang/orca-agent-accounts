@@ -7,8 +7,10 @@ run on: per repo, per workspace, or per tab. Work repos on your work login, side
 personal one, with no `.envrc` or other file in the worktree. Your agents can do the same through
 the `orca` CLI.
 
-**macOS and Linux.** Claude tested live on Orca 1.4.255 (macOS). Linux support is new. **Codex support is experimental**: it has not
-been tested end to end with a real second Codex account. This is a community plugin: the Orca
+**[Version 0.3.0](CHANGELOG.md) supports macOS and Linux.** Account assignments apply to new
+terminal launches. [Chat and Chat workers](#chat-and-orchestration-workers) use Orca's account
+setting. **Codex support is experimental.** A second real Codex account has not been tested
+end to end. This is a community plugin: the Orca
 plugin directory shows it as "Community · unreviewed", meaning it passed the directory's automatic
 checks but nobody at Orca has reviewed it.
 
@@ -38,7 +40,9 @@ checks but nobody at Orca has reviewed it.
      an agent passes to a new tab).
 4. Open **Agent accounts** from the right sidebar, or click the plugin's item in the status bar.
 
-Want your agents to use it too? Install it the way [Agent access](#agent-access) describes instead.
+To update an existing Git or directory installation, find its key with `orca plugin list`
+and run `orca plugin update <plugin-key>`. For development folders, update the checkout.
+See [Agent access](#agent-access) to let your agents use the plugin.
 
 ## Use it
 
@@ -47,7 +51,7 @@ Everything happens in the **Agent accounts** panel, for the workspace you have f
 ### Give a whole repo an account
 
 Under **Claude** (or **Codex**), choose an account in **Whole repo**. Every worktree of that repo,
-including ones created later, now starts new agent tabs on it. The repo is found from git, so
+including ones created later, now starts new agent terminals on it. The repo is found from git, so
 worktrees kept outside the repo folder count too. **Assign another repo** at the bottom of the
 panel finds any other repo by name.
 
@@ -61,12 +65,13 @@ for this workspace only. Choose **Same as repo** to undo.
 Choose an account in **New tab on**, then press **Claude tab** (or **Codex tab**). One agent tab
 opens on that account; the repo's and workspace's choices stay as they were. The tab opens in the
 tab bar without taking focus. Orca's own **+** button cannot show a picker (Orca gives plugins no
-way to add one), so a **+** tab follows the repo or workspace choice.
+way to add one), so a **+** terminal launch follows the repo or workspace choice.
 
 ### Move a running Claude tab to another account
 
-The **Claude tabs here** card lists every Claude tab in the focused workspace and the account it
-is on. Choose another account and press **Move**. The plugin:
+The **Claude tabs here** card lists Claude terminals in the focused workspace and their accounts.
+If two Claude processes share a terminal, the panel shows one row and disables **Move**.
+For a single Claude process, choose another account and press **Move**. The plugin:
 
 1. stops that tab's Claude right away with Ctrl+C (a turn in progress is cut off), or with SIGTERM
    if it is still running after about 12 seconds;
@@ -190,7 +195,7 @@ Orca gives plugins no hook for these, so they use Orca's own account setting:
 
 Also:
 
-- Orca's **+** button follows the repo or workspace choice; per-tab picks are in the panel.
+- Orca's **+** button follows the assignment for new terminal launches. Pick a different account in the panel.
 - The status bar lists Claude terminals in the workspace. It cannot follow the focused tab.
 - Codex tabs cannot be moved; open a new Codex tab instead.
 - Moving cuts off a turn in progress and stops anything that Claude was running (background
@@ -229,7 +234,7 @@ Also:
 orca plugin types .      # creates .orca/types, which tsconfig.json extends
 orca plugin validate .
 orca plugin check .      # renders each panel scenario in src/panel.check.ts
-orca plugin test .       # worker/main.test.ts
+orca plugin test .       # worker and panel tests
 orca plugin dev load .
 ```
 

@@ -87,15 +87,15 @@ c = canvas()
 d = ImageDraw.Draw(c)
 c.alpha_composite(icon().resize((150, 150), Image.LANCZOS), (110, 200))
 d.text((110, 390), "Agent Accounts", font=BOLD, fill=(240, 242, 255))
-for i, line in enumerate(["Pick the Claude Code and Codex", "account each repo, workspace", "or tab runs on.", "", "Move a running tab to another", "account. Your agents can too."]):
+for i, line in enumerate(["Pick a Claude Code or Codex", "account for each repo, workspace", "or terminal tab.", "", "Move a running Claude tab", "to another account."]):
     d.text((112, 510 + i * 50), line, font=REG, fill=(196, 200, 230))
-c.alpha_composite(framed(SHOTS / "tabs-on-two-accounts-dark.png", 905, 0.98), (1010, 20))
+c.alpha_composite(framed(SHOTS / "tabs-on-two-accounts-dark.png", 1011, 0.9), (1010, 5))
 save(c, "cover.png")
 
 # Screenshot 1: dark and light side by side.
 c = canvas()
-c.alpha_composite(framed(SHOTS / "codex-account-added-dark.png", 900), (330, 10))
-c.alpha_composite(framed(SHOTS / "codex-account-added-light.png", 900), (810, 10))
+c.alpha_composite(framed(SHOTS / "codex-account-added-dark.png", 776, 1.16), (300, 10))
+c.alpha_composite(framed(SHOTS / "codex-account-added-light.png", 776, 1.16), (780, 10))
 save(c, "panel.png")
 
 # Screenshot 2: tabs on two accounts, each movable.
@@ -104,7 +104,7 @@ d = ImageDraw.Draw(c)
 d.text((110, 340), "Move a running tab", font=ImageFont.truetype(str(FONTS / "JetBrainsMonoNerdFont-Bold.ttf"), 52), fill=(240, 242, 255))
 for i, line in enumerate(["Stops its Claude and resumes", "the conversation, with its", "history, on the other account."]):
     d.text((112, 430 + i * 44), line, font=REG, fill=(196, 200, 230))
-c.alpha_composite(framed(SHOTS / "tabs-on-two-accounts-dark.png", 905, 1.6, top=515), (860, 170))
+c.alpha_composite(framed(SHOTS / "tabs-on-two-accounts-dark.png", 1011, 1.6, top=611), (860, 140))
 save(c, "tabs.png")
 
 # Screenshot 3: the same workspace name in two repos.
@@ -113,5 +113,5 @@ d = ImageDraw.Draw(c)
 d.text((110, 380), "Same name, two repos?", font=ImageFont.truetype(str(FONTS / "JetBrainsMonoNerdFont-Bold.ttf"), 52), fill=(240, 242, 255))
 for i, line in enumerate(["It shows both and lets you", "pick in the right one,", "never guesses."]):
     d.text((112, 470 + i * 44), line, font=REG, fill=(196, 200, 230))
-c.alpha_composite(framed(SHOTS / "name-in-two-repos-dark.png", 1029, 0.9), (960, 15))
+c.alpha_composite(framed(SHOTS / "name-in-two-repos-dark.png", 981, 0.92), (960, 9))
 save(c, "two-repos.png")

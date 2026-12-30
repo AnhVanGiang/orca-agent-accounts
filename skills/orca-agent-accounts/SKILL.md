@@ -5,9 +5,10 @@ description: Start Claude Code or Codex sessions in Orca on a chosen account, mo
 
 # Agent Accounts: agent manual
 
-The Agent Accounts plugin chooses which Claude Code or Codex account an agent in Orca runs on. The
-accounts are the ones the person added in Orca's settings; the plugin never signs in or handles
-credentials. You drive it with one command:
+Agent Accounts chooses a Claude Code or Codex account for new terminal launches in Orca.
+Version 0.3.0 adds Linux support. On either platform, Chat sessions and Chat workers use
+Orca's own account setting. The plugin reads account labels from local configuration files
+and leaves sign-in to Orca. Use the following command.
 
 ```sh
 orca plugin dev request local.agent-accounts <handler> --data '<json>' [--timeout-ms <ms>]
@@ -28,7 +29,8 @@ orca plugin list | grep agent-accounts
   plugins. Tell the person; they can uninstall it and load a clone instead (README, "Agent
   access"). Do not do that yourself.
 - Not listed: the plugin is not installed. Stop and tell the person.
-- macOS and Linux only. `supported: false` from `accounts.state` means nothing will work on this machine.
+- macOS and Linux only. On Linux, require 0.3.0 or later. Stop if `accounts.state` reports
+  `supported: false`.
 
 ## 1. Find ids
 
@@ -159,3 +161,5 @@ only and wins over the repo. Running tabs keep their account; use `moveTab` for 
 - A moved tab that Orca restores after an app restart goes back to Orca's own account setting.
 - `accounts.tabs` and `moveTab` see interactive Claude sessions only; a `claude -p` run is not a
   tab and is never listed.
+- If several entries share a `terminalId`, leave that terminal alone. The panel groups them
+  into one row and `moveTab` refuses to choose between processes.

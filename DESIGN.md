@@ -43,8 +43,27 @@ UI, without files in the worktree.
 | 13 | Move = find the tab's claude pid by `ORCA_TERMINAL_HANDLE` in its environment (`ps -E` on macOS, a complete NUL-delimited entry in `/proc/<pid>/environ` on Linux; `claude` pids only, found by name first), its conversation in `<account home>/sessions/<pid>.json`; interactive sessions only, refuse if several; Ctrl+C up to 4 times (Esc + `/exit` fails in vim mode), SIGTERM after ~12 s; open the resumed tab only once the pid is gone; close the old shell only once the new tab's Claude is running (15 s), else keep it and return the `claude --resume` command; refuse a Claude started outside the workspace root (the new tab opens at the root) | the plugin API gives no pid or session id; two processes on one transcript would corrupt it |
 | 14 | Resumed tab runs `--resume <id> --fork-session` | Orca adds its own `--session-id`, and Claude refuses `--resume` with it unless forking; the fork keeps the history and Orca keeps its id |
 | 15 | `newTab` types the prompt itself once the tab's `sessions/<pid>.json` exists, plus 1.5 s | Orca's `agent.launch` `prompt` is sent before the agent runs and is dropped (`agent_launch_terminal_not_running_agent`) |
-| 16 | Status bar lists every Claude tab of the focused workspace by account; 20 s `ps` tick; tooltip fitted to 256 chars | Orca gives no focused-tab id and no agent start/exit event; it rejects a longer tooltip |
+| 16 | Status bar lists Claude terminals by account, polls every 20 s and caps the tooltip at 256 characters | A running terminal can change accounts without a workspace change. Orca rejects a longer tooltip. |
 | 17 | Agent access = `orca plugin dev request` on a dev-loaded folder; no socket or CLI of our own | Orca refuses `dev request` for installed plugins and has no other CLI route; a second entry point would need its own access control |
+
+## Access review for 0.3.0
+
+The manifest requests the same capabilities as 0.2.1. The trusted worker runs as the local user.
+The table lists production reads and terminal actions, including incidental data available to the worker.
+
+| Operation | Purpose and scope |
+|---|---|
+| macOS `ps -Aww -o pid=,comm=` | Lists PIDs and executable names or paths across the system to find Claude. |
+| macOS `ps -E -ww -o pid=,args= -p <pids>` | Looks for the terminal handle on matching Claude PIDs. The output can include full arguments, prompts and unrelated environment secrets. |
+| Linux `/proc` and `/proc/<pid>/comm` | Lists visible PIDs and process names in batches of 32. Only the exact name `claude` qualifies. |
+| Linux `/proc/<pid>/environ` | Reads the full environment of matching PIDs, which can contain secrets. Only a complete `ORCA_TERMINAL_HANDLE` entry supplies the handle. |
+| Account directories, home existence checks and `claude-profiles/selected-host` | Enumerates managed account IDs and finds the selected Claude home, including local paths. |
+| Claude `.claude.json` and Codex `auth.json` | Reads whole files for email labels, including the Codex ID token. Other settings and credentials may be present. |
+| Claude `sessions/<pid>.json` | Checks candidate account homes for the interactive session. Can see session IDs, names, working directories and other session metadata. |
+| Workspace `.git`, `commondir`, path resolution and file metadata | Finds the common repo and resolves symlinks. Git metadata can point outside the worktree. |
+| Trust writer in `worker/trust.ts` | Reads the chosen home's `.config.json` or `.claude.json`, including unrelated settings. Rechecks under lock and preserves other fields and mode when updating workspace trust. |
+| `terminal.sendText` during Move | Sends Ctrl+C and then, after a successful resume, `exit` to the selected terminal. Move checks the old PID with signal 0 and may send SIGTERM. |
+| `terminal.sendText` for a new tab | Types the caller's optional prompt into the newly launched terminal. Neither call reads terminal output. |
 
 ## Not covered (no hook in Orca)
 
@@ -61,6 +80,12 @@ tracks the launch hook and account selection needed for Chat.
 
 ## Verified
 
+- 0.3.0 on Orca 1.4.327: 19 tests on macOS, 12 panel scenarios and four sample captures
+  in the desktop app. The generated plugin types matched 1.4.325.
+- Linux ARM64 with Node 24 and Orca's test loader: the same 19 tests plus five checks with
+  synthetic profiles and disposable processes. Verified real procfs names and environments,
+  2,048 reads with a 1,024-file limit, SIGTERM before resume, shell routing and prompt delivery.
+  The terminal host was simulated. This run did not use a signed-in Claude session.
 - Live: a terminal Claude launch in an assigned repo's worktree ran with the assigned
   `CLAUDE_CONFIG_DIR` (`ps eww`), including with the command prefix.
 - Simulated with Orca's real zsh `claude` function: switcher account selected + env only ->
